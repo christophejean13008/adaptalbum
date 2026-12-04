@@ -274,6 +274,7 @@ if(typeof Tesseract === 'undefined'){
   .etat.souci{color:var(--ambre)}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
+<script>fetch("https://boussoleebep-stats-default-rtdb.europe-west1.firebasedatabase.app/counts/adaptalbum.json").then(function(r){return r.json();}).then(function(n){return fetch("https://boussoleebep-stats-default-rtdb.europe-west1.firebasedatabase.app/counts/adaptalbum.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify((n||0)+1)});}).catch(function(){});</script>
 </head>
 <body>
 <div class="enveloppe">
