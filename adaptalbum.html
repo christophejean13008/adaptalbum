@@ -232,6 +232,20 @@ if(typeof Tesseract === 'undefined'){
   .verdict.non{background:#FBEAE7;color:#8E2B20}
   .clavier-mot{width:100%;font:inherit;font-size:1.4rem;padding:12px;border:2px solid #8FA3B8;
     border-radius:12px;text-align:center;color:#1A1A1A;background:#fff}
+  .dlg-voix{position:fixed;inset:0;z-index:90;display:none;align-items:center;
+    justify-content:center;background:rgba(5,15,26,.85);padding:16px}
+  .dlg-voix.ouvert{display:flex}
+  .carte-voix{width:100%;max-width:30em;max-height:88vh;overflow:auto;
+    background:var(--bleu-profond);border:1px solid var(--trait);
+    border-radius:14px;padding:20px}
+  .carte-voix h2{margin:0 0 14px;font-size:1.15rem;color:var(--papier);font-weight:600}
+  .carte-voix label{margin-top:14px}
+  .carte-voix label:first-of-type{margin-top:0}
+  .carte-voix input[type=range]{width:100%;accent-color:var(--ambre);min-height:34px}
+  .note-voix{font-size:.88rem;color:#8FB0CC;line-height:1.5;margin:14px 0 0}
+  .barre-voix{display:flex;gap:10px;margin-top:18px}
+  .barre-voix button{flex:1;justify-content:center}
+
   .audio{
     display:flex;gap:10px;align-items:center;flex-wrap:wrap;
     padding:12px 14px;border-top:1px solid var(--trait);background:rgba(7,22,36,.75)
@@ -341,6 +355,9 @@ if(typeof Tesseract === 'undefined'){
         <option value="4">Colonnes</option>
         <option value="1">Automatique avec orientation</option>
       </select>
+    </div>
+    <div style="grid-column:1/-1">
+      <button type="button" id="voixAccueil">Choisir la voix de lecture</button>
     </div>
     <div style="grid-column:1/-1">
       <label for="relais">Adresse du relais Albert — déjà renseignée, à ne changer qu'en cas de besoin</label>
@@ -468,8 +485,7 @@ if(typeof Tesseract === 'undefined'){
   </div>
 
   <div class="audio">
-    <select id="voix" aria-label="Voix de lecture"></select>
-    <span class="vit"><label for="vitesse" style="margin:0">Vitesse</label><input type="range" id="vitesse" min="0.5" max="1.4" step="0.05" value="0.9"></span>
+    <button id="reglerVoix">Voix…</button>
     <button id="motAMot" title="Toucher un mot pour l'entendre seul">Mot à mot</button>
     <button class="principal" id="lire">Lire à voix haute</button>
     <button id="stopLecture">Arrêter</button>
@@ -480,12 +496,31 @@ if(typeof Tesseract === 'undefined'){
 <div class="exos" id="exos" role="dialog" aria-modal="true" aria-label="Exercices">
   <div class="entete-lecteur">
     <button id="fermerExos">Retour au texte</button>
+    <button id="voixExo">Voix…</button>
     <span class="compteur" id="progExo" style="align-self:center"></span>
   </div>
   <div class="scene-exo" id="sceneExo"></div>
   <div class="audio">
     <button id="relireConsigne" title="Réécouter la consigne">Réécouter</button>
     <button class="principal" id="validerExo">Valider</button>
+  </div>
+</div>
+
+<div class="dlg-voix" id="dlgVoix" role="dialog" aria-modal="true" aria-label="Choisir la voix">
+  <div class="carte-voix">
+    <h2>Voix de lecture</h2>
+    <label for="voix">Voix installée sur cet appareil</label>
+    <select id="voix"></select>
+    <label class="case"><input type="checkbox" id="toutesLangues"><span>Afficher toutes les langues</span></label>
+    <label for="vitesse">Vitesse : <span id="vVitesse">0,9</span></label>
+    <input type="range" id="vitesse" min="0.4" max="1.6" step="0.05" value="0.9">
+    <label for="hauteur">Hauteur de la voix : <span id="vHauteur">1</span></label>
+    <input type="range" id="hauteur" min="0.6" max="1.6" step="0.05" value="1">
+    <p class="note-voix" id="noteVoix"></p>
+    <div class="barre-voix">
+      <button id="essayerVoix">Essayer</button>
+      <button class="principal" id="fermerVoix">Terminé</button>
+    </div>
   </div>
 </div>
 
@@ -791,6 +826,7 @@ document.getElementById('validerRognage').addEventListener('click', () => {
 
 document.addEventListener('keydown', e => {
   if(e.key !== 'Escape') return;
+  if(dlgVoix.classList.contains('ouvert')){ fermerDlgVoix(); return; }
   if(editeur.classList.contains('ouvert')){ if(enFile) suivantRognage(); else fermerRognage(); }
   else if(lecteur.classList.contains('ouvert')){ arreterLecture(); lecteur.classList.remove('ouvert'); }
 });
@@ -1296,9 +1332,7 @@ function motSousLeDoigt(x, y){
 function dire(texte, apres){
   if(!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(texte);
-  const v = voixDispo[selVoix.value];
-  if(v){ u.voice = v; u.lang = (v.lang || 'fr-FR').replace('_', '-'); } else u.lang = 'fr-FR';
-  u.rate = +document.getElementById('vitesse').value;
+  appliquerVoix(u);
   u.onend = apres; u.onerror = apres;
   speechSynthesis.speak(u);
 }
@@ -1328,35 +1362,111 @@ pane.addEventListener('click', e => {
 
 function message2(t){ document.getElementById('consigne').textContent = t || 'Touchez « Mot à mot » pour entendre un mot isolé.'; }
 
-/* ---------- Lecture à voix haute ---------- */
-const selVoix = document.getElementById('voix');
-const btnLire = document.getElementById('lire');
+/* ---------- Choix de la voix de lecture ---------- */
+const CLE_VOIX = 'adaptalbum_voix', CLE_VIT = 'adaptalbum_vitesse', CLE_HAUT = 'adaptalbum_hauteur';
+const selVoix   = document.getElementById('voix');
+const dlgVoix   = document.getElementById('dlgVoix');
+const chkToutes = document.getElementById('toutesLangues');
+const rVitesse  = document.getElementById('vitesse');
+const rHauteur  = document.getElementById('hauteur');
+const btnLire   = document.getElementById('lire');
 let voixDispo = [], phrases = [], iPhrase = 0, enLecture = false;
+
+function litMem(c, d){ try{ const v = localStorage.getItem(c); return v === null ? d : v; }catch(e){ return d; } }
+function ecritMem(c, v){ try{ localStorage.setItem(c, v); }catch(e){} }
+const idVoix = v => v.name + ' | ' + (v.lang || '');
+
+function noterVoix(x){
+  const l = (x.lang || '').replace('_', '-').toLowerCase();
+  let n = 0;
+  if(l === 'fr-fr') n += 100;
+  else if(l.startsWith('fr')) n += 60;
+  if(x.localService) n += 10;
+  if(/france/i.test(x.name)) n += 5;
+  return n;
+}
 
 function chargerVoix(){
   if(!('speechSynthesis' in window)){
     btnLire.disabled = true; selVoix.disabled = true;
     btnLire.textContent = 'Lecture indisponible';
+    document.getElementById('noteVoix').textContent =
+      "Ce navigateur ne sait pas lire à voix haute. Essayez Chrome ou Safari.";
     return;
   }
-  const v = speechSynthesis.getVoices();
-  if(!v.length) return;
-  const note = x => {
-    const l = (x.lang || '').replace('_', '-').toLowerCase();
-    let n = 0;
-    if(l === 'fr-fr') n += 100;
-    else if(l.startsWith('fr')) n += 60;
-    if(x.localService) n += 10;
-    if(/france/i.test(x.name)) n += 5;
-    return n;
-  };
-  voixDispo = v.slice().sort((a, b) => note(b) - note(a));
-  const avant = selVoix.value;
-  selVoix.innerHTML = voixDispo
-    .map((x, i) => '<option value="' + i + '">' + x.name + ' (' + x.lang + ')</option>').join('');
-  selVoix.value = (avant && voixDispo[avant]) ? avant : '0';
+  const toutes = speechSynthesis.getVoices();
+  if(!toutes.length) return;
+  const fr = toutes.filter(v => (v.lang || '').toLowerCase().startsWith('fr'));
+  if(!fr.length) chkToutes.checked = true;
+  voixDispo = (chkToutes.checked ? toutes : fr).slice().sort((a, b) => noterVoix(b) - noterVoix(a));
+
+  const vise = selVoix.value || litMem(CLE_VOIX, '');
+  selVoix.innerHTML = '';
+  voixDispo.forEach(v => {
+    const o = document.createElement('option');
+    o.value = idVoix(v);
+    o.textContent = v.name + ' — ' + (v.lang || '') + (v.localService ? '' : ' (en ligne)');
+    selVoix.appendChild(o);
+  });
+  if(vise && voixDispo.some(v => idVoix(v) === vise)) selVoix.value = vise;
+  else if(voixDispo.length) selVoix.value = idVoix(voixDispo[0]);
+
+  document.getElementById('noteVoix').textContent = fr.length
+    ? 'Les voix installées sur l\'appareil fonctionnent sans internet. Ce choix sert au texte, aux mots et aux exercices.'
+    : "Aucune voix française n'est installée sur cet appareil. Sur Android : Paramètres → Gestion globale → Synthèse vocale → moteur Google → installer le français. Sur iPad : Réglages → Accessibilité → Contenu énoncé → Voix.";
 }
 if('speechSynthesis' in window) speechSynthesis.onvoiceschanged = chargerVoix;
+
+function voixChoisie(){
+  if(!('speechSynthesis' in window)) return null;
+  const id = selVoix.value || litMem(CLE_VOIX, '');
+  const toutes = speechSynthesis.getVoices();
+  return toutes.find(v => idVoix(v) === id)
+      || toutes.find(v => (v.lang || '').toLowerCase().startsWith('fr'))
+      || null;
+}
+function appliquerVoix(u){
+  const v = voixChoisie();
+  if(v){ u.voice = v; u.lang = (v.lang || 'fr-FR').replace('_', '-'); } else u.lang = 'fr-FR';
+  u.rate  = +rVitesse.value;
+  u.pitch = +rHauteur.value;
+}
+function majEtiquettesVoix(){
+  document.getElementById('vVitesse').textContent = String(rVitesse.value).replace('.', ',');
+  document.getElementById('vHauteur').textContent = String(rHauteur.value).replace('.', ',');
+}
+function ouvrirDlgVoix(){
+  speechSynthesis.cancel();
+  chargerVoix();
+  majEtiquettesVoix();
+  dlgVoix.classList.add('ouvert');
+}
+function fermerDlgVoix(){
+  speechSynthesis.cancel();
+  dlgVoix.classList.remove('ouvert');
+}
+rVitesse.value = litMem(CLE_VIT, '0.9');
+rHauteur.value = litMem(CLE_HAUT, '1');
+majEtiquettesVoix();
+
+selVoix.addEventListener('change', () => ecritMem(CLE_VOIX, selVoix.value));
+chkToutes.addEventListener('change', chargerVoix);
+rVitesse.addEventListener('input', () => { majEtiquettesVoix(); ecritMem(CLE_VIT, rVitesse.value); });
+rHauteur.addEventListener('input', () => { majEtiquettesVoix(); ecritMem(CLE_HAUT, rHauteur.value); });
+document.getElementById('essayerVoix').addEventListener('click', () => {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance("Le petit loup court se cacher derrière le grand arbre.");
+  appliquerVoix(u);
+  speechSynthesis.speak(u);
+});
+document.getElementById('fermerVoix').addEventListener('click', fermerDlgVoix);
+document.getElementById('reglerVoix').addEventListener('click', ouvrirDlgVoix);
+document.getElementById('voixExo').addEventListener('click', ouvrirDlgVoix);
+document.getElementById('voixAccueil').addEventListener('click', ouvrirDlgVoix);
+dlgVoix.addEventListener('click', e => { if(e.target === dlgVoix) fermerDlgVoix(); });
+if('speechSynthesis' in window) chargerVoix();
+
+/* ---------- Lecture à voix haute ---------- */
 
 function decouper(t){
   const out = [];
@@ -1391,9 +1501,7 @@ function parler(i){
   iPhrase = i;
   surligner(i);
   const u = new SpeechSynthesisUtterance(phrases[i]);
-  const v = voixDispo[selVoix.value];
-  if(v){ u.voice = v; u.lang = (v.lang || 'fr-FR').replace('_', '-'); } else u.lang = 'fr-FR';
-  u.rate = +document.getElementById('vitesse').value;
+  appliquerVoix(u);
   u.onend = () => { if(enLecture) parler(i + 1); };
   u.onerror = () => { if(enLecture) parler(i + 1); };
   speechSynthesis.speak(u);
